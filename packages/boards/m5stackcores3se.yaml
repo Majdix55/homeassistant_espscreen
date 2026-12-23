@@ -1,6 +1,6 @@
 packages:
   hardware: !include ../hardware/m5stackcores3se.yaml
-  look: !include ../looks/standard.yaml
+  look: !include ../looks/compact.yaml
   touch: !include ../features/capacitive-touch.yaml
   backlight: !include ../features/backlight.yaml
   camera: !include ../features/camera.yaml
@@ -18,7 +18,7 @@ substitutions:
   DEVICE_FRIENDLY_NAME: "M5Stack CoreS3 SE"
   PANEL_W: "320"
   PANEL_H: "240"
-  DISPLAY_DPI: "115"
+  DISPLAY_DPI: "130"
   ROTATION_LANDSCAPE: "0"
   GRID_COLS: "4"
   GRID_ROWS: "4"
