@@ -1,0 +1,36 @@
+substitutions:
+  AUDIO_DAC_DB_AT_0: "-96"
+  AUDIO_DAC_DB_AT_1: "0"
+
+audio_dac:
+  - platform: aw88298
+    id: ts_audio_dac
+    i2c_id: ${AUDIO_I2C}
+    address: 0x36
+    # The amplifier driver controls active-low reset through the expander.
+    reset_pin:
+      aw9523b_id: aw9523b_hub
+      number: 2
+    # Frame the amplifier receives (also resolvable from the speaker).
+    sample_rate: 48000
+    bits_per_sample: 16bit
+    i2s_format: i2s
+    i2s_channel: left
+    slot_bits: 16
+    slot_count: 2
+    ws_pulse: slot
+    hdcc: true
+    input_attenuation: false
+    volume_min_db: -96
+    volume_max_db: 0
+    initial_volume: 50%
+    update_interval: 60s
+    # Feed-forward boost. 5.0 V matches M5's esp_codec_dev setup and keeps the
+    # 1 W speaker within what the cell can deliver.
+    boost:
+      mode: smart_boost_2
+      voltage: 5.0V
+      current_limit: 3.5A
+      deglitch: 21.3ms
+      attack_threshold: 30%
+      release_threshold: 15%

@@ -1,0 +1,457 @@
+# ESP Screens - an ESP32-S3 with octal PSRAM that drives an RGB panel, for a board file that includes this one.
+#
+# The chip, its memory and the one ESP-IDF setting an RGB panel on this chip needs. The board file adds its flash size
+# (`esp32: flash_size:`) and everything else it has. Every ESP32-S3 board with an RGB panel includes it, the 4-inch
+# Guition too (firmware 0.3.1; it had its own copy of this block before and so lacked the settings below).
+packages:
+  build: !include esp-idf.yaml
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  cpu_frequency: 240MHz
+  framework:
+    advanced:
+      execute_from_psram: true
+    ## Note: Disable these configurations if you face the boot loop issue.
+    sdkconfig_options:
+        CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+        CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+        CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB: "y"
+
+        # Moves instructions and read only data from flash into PSRAM on boot.
+        # Both enabled allows instructions to execute while a flash operation is in progress without needing to be placed in IRAM.
+        # Considerably speeds up mWW at the cost of using more PSRAM.
+        CONFIG_SPIRAM_RODATA: "y"
+        CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+
+        CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"
+        CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY: "y"
+
+        CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
+        CONFIG_MBEDTLS_SSL_PROTO_TLS1_3: "y"  # TLS1.3 support isn't enabled by default in IDF 5.1.5
+
+psram:
+  mode: quad
+  speed: 80MHz
+
+spi:
+  id: lcd
+  clk_pin: GPIO36
+  mosi_pin: GPIO37
+
+axp2101:
+  id: axp2101_pmu
+  i2c_id: bsp_bus
+  update_interval: 30s
+  event_poll_interval: 100ms
+
+regulator:
+  - platform: axp2101
+    axp_id: axp2101_pmu
+    rails:
+      - id: rail_aldo1
+        rail: ALDO1
+        voltage: 1800mV   # AW88298 DVDD
+      - id: rail_aldo2
+        rail: ALDO2
+        voltage: 3300mV   # ES7210 / AW88298 PVDD
+      - id: rail_aldo4
+        rail: ALDO4
+        voltage: 3300mV   # TF card slot
+
+aw9523b:
+  id: aw9523b_hub
+  i2c_id: bsp_bus
+  p0_drive_mode: PUSH_PULL
+  interrupt_pin: GPIO21
+
+# The touch panel's bus.
+i2c:
+  - id: bsp_bus
+    sda: GPIO12
+    scl: GPIO11
+  - id: ext_bus
+    sda: GPIO2
+    scl: GPIO1
+    scan: true
+
+# The backlight, a PWM pin (features/backlight.yaml makes it the light). GPIO45 is a strapping pin of the ESP32-S3,
+# wired to the backlight on this board.
+output:
+  - platform: axp2101
+    id: gpio_backlight_pwm
+    rail: DLDO1
+    min_voltage: 2600
+    max_voltage: 3300
+
+binary_sensor:
+  - platform: gpio
+    name: "ES7210 Interrupt"
+    pin:
+      aw9523b_id: aw9523b_hub
+      number: 3
+      inverted: true
+
+  - platform: gpio
+    name: "SDCard Interrupt"
+    pin:
+      aw9523b_id: aw9523b_hub
+      number: 4
+      inverted: true
+
+  - platform: gpio
+    name: "AW88298 Interrupt"
+    pin:
+      aw9523b_id: aw9523b_hub
+      number: 11
+      inverted: true
+
+  # AW88298 status bits (SYSST), plus the combined fault state
+  - platform: aw88298
+    fault:
+      name: "Amplifier Fault"
+    clipping:
+      name: "Amplifier Clipping"
+    pre_clipping:
+      name: "Amplifier Pre-Clipping"
+    over_temperature:
+      name: "Amplifier Over Temperature"
+    over_current:
+      name: "Amplifier Over Current"
+    under_voltage:
+      name: "Amplifier Under Voltage"
+    no_clock:
+      name: "Amplifier No Clock"
+    clock_stable:
+      name: "Amplifier Clock Stable"
+    pll_locked:
+      name: "Amplifier PLL Locked"
+    amplifier_switching:
+      name: "Amplifier Switching"
+    boost_started:
+      name: "Amplifier Boost Started"
+    boost_adaptive:
+      name: "Amplifier Boost Adaptive"
+    boost_over_current:
+      name: "Amplifier Boost Over Current"
+    boost_over_voltage:
+      name: "Amplifier Boost Over Voltage"
+    boost_over_voltage_2:
+      name: "Amplifier Boost Over Voltage 2"
+
+  # PMIC status bits
+  - platform: axp2101
+    battery_charging:
+      name: "Battery Charging"
+    battery_discharging:
+      name: "Battery Discharging"
+    vbus_good:
+      name: "VBUS Good"
+    battery_present:
+      name: "Battery Present"
+      entity_category: diagnostic
+
+time:
+  - platform: bm8563
+    id: rtc
+    i2c_id: bsp_bus
+    update_interval: never
+
+  - platform: homeassistant
+    on_time_sync:
+      then:
+        - bm8563.write_time:
+
+event:
+  - platform: axp2101
+    name: "PMU Event"
+    events:
+      - vbus_insert
+      - vbus_remove
+      - battery_insert
+      - battery_remove
+      - power_key_short_press
+      - power_key_long_press
+      - charge_started
+      - charge_done
+    on_event:
+      - logger.log:
+          format: "AXP2101 event: %s"
+          args: [event_type.c_str()]
+
+button:
+  - platform: template
+    name: "Power Off"
+    icon: "mdi:power"
+    entity_category: config
+    on_press:
+      - axp2101.shutdown: axp2101_pmu
+
+  - platform: template
+    name: "Restart SoC"
+    icon: "mdi:restart"
+    entity_category: config
+    on_press:
+      - axp2101.restart: axp2101_pmu
+
+  - platform: template
+    name: "Reset Fuel Gauge"
+    internal: true
+    icon: "mdi:battery-sync"
+    entity_category: config
+    on_press:
+      - axp2101.reset_gauge: axp2101_pmu
+
+select:
+  # Set the charge target before TS switches to external input mode.
+  - platform: axp2101
+    charge_current:
+      name: "Charge Current"
+      internal: true
+    charge_voltage:
+      name: "Charge Voltage"
+      internal: true
+      initial_option: 4.2V
+    input_current_limit:
+      name: "Input Current Limit"
+      internal: true
+    power_key_long_press:
+      name: "Power Key Long Press"
+      internal: true
+
+  # AW88298 runtime settings
+  - platform: aw88298
+    boost_mode:
+      name: "Amplifier Boost Mode"
+      internal: true
+    boost_deglitch:
+      name: "Amplifier Boost Deglitch"
+      internal: true
+
+  # Index bits select BUS output (1) and USB output (2). U17 mirrors BUS_OUT.
+  - platform: template
+    id: power_path
+    name: "5V Power Path"
+    options:
+      - "Power from USB / BUS (External Power)"   # 0  inputs only
+      - "Power the BUS (Battery or USB)"          # 1  BUS out
+      - "Power the USB port (Using BUS Input)"    # 2  USB out, fed by the BUS
+      - "Power BUS and USB (Using Battery)"       # 3  both out
+    set_action:
+      - script.execute:
+          id: power_path_apply
+          choice: !lambda 'return id(power_path).index_of(x.c_str(), x.size()).value_or(4);'
+
+number:
+  - platform: aw88298
+    boost_voltage:
+      name: "Amplifier Boost Target"
+      internal: true
+    boost_current_limit:
+      name: "Amplifier Boost Current Limit"
+      internal: true
+    boost_attack_threshold:
+      name: "Amplifier Boost Attack Threshold"
+      internal: true
+    boost_release_threshold:
+      name: "Amplifier Boost Release Threshold"
+      internal: true
+    agc_attack_threshold:
+      name: "Amplifier AGC Attack Threshold"
+      internal: true
+    agc_release_threshold:
+      name: "Amplifier AGC Release Threshold"
+      internal: true
+    agc_attack_time:
+      name: "Amplifier AGC Attack Time"
+      internal: true
+    agc_release_time:
+      name: "Amplifier AGC Release Time"
+      internal: true
+    agc_hold_time:
+      name: "Amplifier AGC Hold Time"
+      internal: true
+
+# U14 connects boost to BUS_OUT. U17 feeds USB from BUS_OUT, not directly
+# from boost. Never interrupt a handoff during discharge or precharge.
+script:
+  - id: power_path_apply
+    mode: single
+    parameters:
+      choice: int
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (!id(power_path).has_index(choice)) return false;
+              auto *pmu = id(axp2101_pmu);
+              const auto *bat = pmu->find_status_flag("battery_present");
+              const auto *usb = pmu->find_status_flag("vbus_good");
+              if (!bat || !usb || !pmu->update_status()) return false;
+              if (!(choice & 1)) return true;
+              const bool battery = pmu->status_bit(bat->bit);
+              const bool vbus = pmu->status_bit(usb->bit);
+              if (choice == 3 && (!battery || vbus)) return false;
+              if (battery || !vbus || id(bus_out_en).state) return true;
+              // 2 V at TS indicates an externally powered bus. Reject failed reads too.
+              const auto *ts = pmu->find_adc_channel("ts_voltage");
+              return ts && pmu->read_adc(*ts) <= 2.0f;
+          then:
+            - if:
+                condition:
+                  lambda: 'return choice & 1;'
+                then:
+                  - if:
+                      condition:
+                        switch.is_off: bus_out_en
+                      then:
+                        - switch.turn_on: boost_en
+                        - delay: 50ms
+                        # Short pulses limit inrush. Keep the measured microsecond timing.
+                        - lambda: |-
+                            for (int pulse = 0; pulse < 8; ++pulse) {
+                              id(bus_out_en).turn_on();
+                              delay_microseconds_safe(pulse * 16);
+                              id(bus_out_en).turn_off();
+                              delay_microseconds_safe(1000);
+                            }
+                        - switch.turn_on: bus_out_en
+                else:
+                  - switch.turn_off: boost_en
+                  - if:
+                      condition:
+                        switch.is_on: bus_out_en
+                      then:
+                        # Discharge before U19 reconnects BUS_OUT to VBUS.
+                        - delay: 200ms
+                        - switch.turn_off: bus_out_en
+            - if:
+                condition:
+                  lambda: 'return choice & 2;'
+                then:
+                  - switch.turn_on: usb_otg_en
+                else:
+                  - switch.turn_off: usb_otg_en
+            - lambda: |-
+                const bool bus = id(bus_out_en).state && id(boost_en).state;
+                id(power_path).publish_state(size_t(bus) + 2u * id(usb_otg_en).state);
+          else:
+            - logger.log:
+                level: WARN
+                format: "Power path refused by the supply interlock"
+
+switch:
+  - platform: gpio
+    id: boost_en
+    pin:
+      aw9523b_id: aw9523b_hub
+      number: 15
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+  - platform: gpio
+    id: bus_out_en
+    pin:
+      aw9523b_id: aw9523b_hub
+      number: 1
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+  - platform: gpio
+    id: usb_otg_en
+    pin:
+      aw9523b_id: aw9523b_hub
+      number: 5
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+  - platform: axp2101
+    charging:
+      name: "Charging"
+      internal: true
+    gauge:
+      name: "Fuel Gauge"
+      internal: true
+      restore_mode: ALWAYS_ON
+    # BUS inrush can latch the PMIC off. TS measures BUS voltage, not temperature.
+    dcdc_uvp_shutdown:
+      name: "DCDC UVP Shutdown"
+      internal: true
+      restore_mode: ALWAYS_OFF
+    ts_external_input:
+      name: "TS External Input"
+      internal: true
+      restore_mode: ALWAYS_ON
+
+  - platform: aw88298
+    hdcc:
+      name: "Amplifier HDCC"
+      internal: true
+    agc:
+      name: "Amplifier AGC"
+      internal: true
+    agc_rms:
+      name: "Amplifier AGC RMS"
+      internal: true
+    input_attenuation:
+      name: "Amplifier Input Attenuation"
+      internal: true
+    receiver_mode:
+      name: "Amplifier Receiver Mode"
+      internal: true
+
+sensor:
+  - platform: axp2101
+    battery_voltage:
+      name: "Battery Voltage"
+    battery_level:
+      name: "Battery Level"
+    vbus_voltage:
+      name: "VBUS Voltage"
+    system_voltage:
+      name: "System Voltage"
+    die_temperature:
+      name: "AXP2101 Temperature"
+    # Register after the TS mode switch at priority 600. This enables the ADC.
+    ts_voltage:
+      name: "TS Pin Voltage"
+      internal: true
+
+  # AW88298 measurements, polled by the amplifier itself
+  - platform: aw88298
+    die_temperature:
+      name: "Amplifier Temperature"
+    supply_voltage:
+      name: "Amplifier Supply"
+    amplifier_voltage:
+      name: "Amplifier Output"
+    boost_voltage:
+      name: "Amplifier Boost Output"
+
+
+  - platform: debug
+    free:
+      name: "Free Heap"
+      unit_of_measurement: kB
+      accuracy_decimals: 1
+      filters:
+        - multiply: 0.0009765625
+    block:
+      name: "Largest Free Heap Block"
+      unit_of_measurement: kB
+      accuracy_decimals: 1
+      filters:
+        - multiply: 0.0009765625
+    min_free:
+      name: "Minimum Free Heap"
+      unit_of_measurement: kB
+      accuracy_decimals: 1
+      filters:
+        - multiply: 0.0009765625
+    psram:
+      name: "Free PSRAM"
+      unit_of_measurement: kB
+      accuracy_decimals: 1
+      filters:
+        - multiply: 0.0009765625

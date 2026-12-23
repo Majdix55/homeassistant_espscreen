@@ -1,0 +1,101 @@
+packages:
+  hardware: !include ../hardware/m5stackcores3se.yaml
+  look: !include ../looks/standard.yaml
+  touch: !include ../features/capacitive-touch.yaml
+  backlight: !include ../features/backlight.yaml
+  camera: !include ../features/camera.yaml
+  self_test: !include ../features/self-test.yaml
+  snapshot: !include ../features/snapshot.yaml
+  # The audio's parts, their wiring below (docs/PROFILES.md, "Parts").
+  microphones: !include ../hardware/parts/es7210.yaml
+  speaker: !include ../hardware/parts/aw88298.yaml
+  controls: !include ../hardware/parts/es7210-controls.yaml
+
+
+substitutions:
+  BOARD_ID: "m5stackcores3se"
+  DEVICE_NAME: "m5stackcores3se-new"
+  DEVICE_FRIENDLY_NAME: "M5Stack CoreS3 SE"
+  PANEL_W: "320"
+  PANEL_H: "240"
+  DISPLAY_DPI: "115"
+  ROTATION_LANDSCAPE: "0"
+  GRID_COLS: "4"
+  GRID_ROWS: "4"
+  GRID_COLS_PORTRAIT: "4"
+  GRID_ROWS_PORTRAIT: "4"
+  LVGL_BUFFER_SIZE: "12%"                       # LVGL's draw buffer as a share of the screen
+  # More tiles and pages than the 64 and eight of a board without PSRAM (firmware 0.34.0+): the tile list, the cards and the
+  # extras live in PSRAM here, and the memory budget (tile_memory.h) says how many of them a layout really takes.
+  SCREEN_MAX_TILES: "128"
+  SCREEN_MAX_PAGES: "24"
+  SCREEN_MAX_BAR_ITEMS: "12"                   # a wider top bar where the glass has the width for it
+
+  # Hardware a screen's own YAML may change (docs/EASY_SETUP.md, "Hardware-specific YAML overrides")
+  BACKLIGHT_FREQUENCY: "20000Hz"                # the backlight's PWM (see the output block)
+
+  AUDIO_I2C: bsp_bus
+  AUDIO_MCLK_PIN: GPIO0
+  AUDIO_BCLK_PIN: GPIO34
+  AUDIO_LRCLK_PIN: GPIO33
+  AUDIO_DOUT_PIN: GPIO13
+  AUDIO_DIN_PIN: GPIO14
+  AUDIO_MIC_INPUT: "2"
+  AUDIO_MIC_DC_OFFSET: "true"
+  AUDIO_REFERENCE_GAIN: "0dB"
+  AUDIO_SPEAKER_BUFFER: "100ms"
+  # The transport (parts/es7210.yaml): AUDIO_TRANSPORT in a screen's Override YAML. TAB5_AUDIO_TRANSPORT, its old name,
+  # still works in firmware 0.58 and goes in the release after (tests/test_board_declarations.py, STILL_TO_MOVE).
+  AUDIO_TRANSPORT: ${CORES3_AUDIO_TRANSPORT}
+  CORES3_AUDIO_TRANSPORT: "i2s"
+# ============================================================
+# No need to edit below this line.
+# ============================================================
+external_components:
+  - source:
+      type: git
+      url: https://github.com/Majdix55/homeassistant_espscreen.git
+      ref: main
+      path: components
+    refresh: 0s
+    components: [aw9523b]
+
+  - source: github://m5stack/esphome@feat-axp
+    components: [axp_base, axp2101, regulator]
+    refresh: 0s
+
+  - source: github://m5stack/esphome@feat-awinic-amp
+    components: [aw88298]
+    refresh: 0s
+
+# ESPHome's ft63x6 platform, with the touch panel's interrupt and reset wired to the chip.
+touchscreen:
+  - platform: ft63x6
+    id: ts_touch
+    i2c_id: bsp_bus
+    reset_pin:
+      aw9523b_id: aw9523b_hub
+      number: 0
+    calibration:
+      x_min: 0
+      x_max: 320
+      y_min: 0
+      y_max: 240
+
+display:
+  - platform: mipi_spi
+    id: my_display
+    model: M5CORE
+    spi_id: lcd
+    dimensions:
+      width: 320
+      height: 240
+    invert_colors: true
+    dc_pin: GPIO35
+    reset_pin:
+      aw9523b_id: aw9523b_hub
+      number: 9
+    cs_pin:
+      number: GPIO3
+      ignore_strapping_warning: true
+    data_rate: 40MHz
