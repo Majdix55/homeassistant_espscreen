@@ -20,11 +20,11 @@ audio_dac:
     slot_count: 2
     ws_pulse: slot
     hdcc: true
-    input_attenuation: false
+    input_attenuation: true
     volume_min_db: -96
-    volume_max_db: 0
+    volume_max_db: -5
     initial_volume: 50%
-    update_interval: 60s
+    update_interval: 10s
     # Feed-forward boost. 5.0 V matches M5's esp_codec_dev setup and keeps the
     # 1 W speaker within what the cell can deliver.
     boost:
