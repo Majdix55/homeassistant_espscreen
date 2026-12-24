@@ -348,7 +348,7 @@ switch:
       aw9523b_id: aw9523b_hub
       number: 15
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: ALWAYS_ON
 
   - platform: gpio
     id: bus_out_en
@@ -356,7 +356,7 @@ switch:
       aw9523b_id: aw9523b_hub
       number: 1
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: ALWAYS_ON
 
   - platform: gpio
     id: usb_otg_en
